@@ -26,6 +26,7 @@ class HeadSupportOpenOutstanding extends TableWidget
     public function table(Table $table): Table
     {
         return $table
+            ->striped()
             ->query(function (): Builder {
                 $user = auth()->user();
 
