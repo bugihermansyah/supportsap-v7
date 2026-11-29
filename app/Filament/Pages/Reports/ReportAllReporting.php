@@ -22,6 +22,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use pxlrbt\FilamentExcel\Columns\Column as ExcelColumn;
 use pxlrbt\FilamentExcel\Actions\Tables\ExportAction;
 use pxlrbt\FilamentExcel\Exports\ExcelExport;
 
@@ -387,10 +388,42 @@ class ReportAllReporting extends Page implements HasTable
                     ExcelExport::make()
                         ->askForWriterType()
                         ->withFilename(date('Y-m-d H:i:s') . ' - report-all-reporting')
+                        // Filament v5 date columns expect a relatedRecord argument that
+                        // filament-excel does not provide when formatting exported rows.
+                        ->ignoreFormatting([
+                            'outstanding.date_in',
+                            'outstanding.date_visit',
+                            'outstanding.date_finish',
+                            'date_visit',
+                        ])
+                        ->withColumns([
+                            ExcelColumn::make('cause')->formatStateUsing(fn ($state) => self::cleanExportText($state)),
+                            ExcelColumn::make('action')->formatStateUsing(fn ($state) => self::cleanExportText($state)),
+                            ExcelColumn::make('note')->formatStateUsing(fn ($state) => self::cleanExportText($state)),
+                        ])
                         ->fromTable()
                 ])
             ])
             ->defaultSort('created_at', 'desc');
+    }
+
+    private static function cleanExportText(mixed $state): ?string
+    {
+        if (blank($state)) {
+            return null;
+        }
+
+        $text = (string) $state;
+        $text = preg_replace('~<\\s*br\\s*/?\\s*>~i', "\n", $text);
+        $text = preg_replace('~<\\s*li\\b[^>]*>~i', '• ', $text);
+        $text = preg_replace('~<\\s*/\\s*li\\s*>~i', "\n", $text);
+        $text = preg_replace('~<\\s*/\\s*(?:p|div|ul|ol)\\s*>~i', "\n", $text);
+        $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = str_replace(["\xc2\xa0", '&nbsp;'], ' ', $text);
+        $text = preg_replace('/[\\t ]+/', ' ', $text);
+        $text = preg_replace('/ *\\n+ */', "\n", $text);
+
+        return trim($text);
     }
 
 }
