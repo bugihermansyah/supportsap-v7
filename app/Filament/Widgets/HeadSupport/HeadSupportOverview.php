@@ -69,8 +69,8 @@ class HeadSupportOverview extends StatsOverviewWidget
             ->join('locations', 'locations.id', '=', 'outstandings.location_id')
             ->where('outstandings.status', OutstandingStatus::Open)
             ->where('outstandings.is_implement', 0)
-            ->where('outstandings.date_in', '<=', now()->subDays(3))
-            ->where('outstandings.reporter', '!=', 'preventif')
+            ->whereDate('outstandings.date_in', '<', today()->subDays(3))
+            ->whereIn('outstandings.reporter', ['client', 'support'])
             ->selectRaw('
                 SUM(CASE WHEN latest.status = 0 THEN 1 ELSE 0 END) AS pending_sap,
                 SUM(CASE WHEN latest.status = 2 THEN 1 ELSE 0 END) AS pending_client,
