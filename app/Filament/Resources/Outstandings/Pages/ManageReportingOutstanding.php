@@ -12,8 +12,10 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\SpatieMediaLibraryImageEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Pages\ManageRelatedRecords;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -52,7 +54,71 @@ class ManageReportingOutstanding extends ManageRelatedRecords
     {
         return $schema
             ->components([
-                TextEntry::make('cause'),
+                Section::make('Ticket & location')
+                    ->schema([
+                        TextEntry::make('outstanding.number')->label('Ticket'),
+                        TextEntry::make('outstanding.location.name')->label('Location'),
+                        TextEntry::make('outstanding.title')->label('Problem')->columnSpanFull(),
+                    ])
+                    ->columns(2),
+                Section::make('Work record')
+                    ->schema([
+                        TextEntry::make('date_visit')->label('Action date')->date('d M Y'),
+                        TextEntry::make('work')
+                            ->label('Type')
+                            ->badge()
+                            ->color(fn (?string $state): string => match ($state) {
+                                'visit' => 'info',
+                                'remote' => 'warning',
+                                default => 'gray',
+                            }),
+                        TextEntry::make('users.name')->label('Support')->badge(),
+                        TextEntry::make('state')->label('Stage')->badge(),
+                        TextEntry::make('start_work')->label('Started')->dateTime('d M Y, H:i'),
+                        TextEntry::make('end_work')->label('Finished')->dateTime('d M Y, H:i'),
+                        TextEntry::make('status')->label('Status')->badge(),
+                        TextEntry::make('pending_reason')->label('Pending reason')->badge(),
+                    ])
+                    ->columns(2),
+                Section::make('Report details')
+                    ->schema([
+                        TextEntry::make('cause')->label('Reason / cause'),
+                        TextEntry::make('revisit')->label('Next target')->date('d M Y'),
+                        TextEntry::make('action')->label('Action taken')->html()->columnSpanFull(),
+                        TextEntry::make('note')->label('Note')->html()->columnSpanFull(),
+                    ])
+                    ->columns(2),
+                Section::make('Evaluation')
+                    ->schema([
+                        TextEntry::make('score')
+                            ->label('KPI score')
+                            ->badge()
+                            ->color(fn ($state): string => match (true) {
+                                $state === null => 'gray',
+                                $state >= 85 => 'success',
+                                $state >= 70 => 'warning',
+                                default => 'danger',
+                            })
+                            ->placeholder('Not evaluated'),
+                        TextEntry::make('evaluation_note')
+                            ->label('Evaluation note')
+                            ->placeholder('No evaluation note'),
+                    ])
+                    ->columns(2),
+                Section::make('Photos')
+                    ->schema([
+                        SpatieMediaLibraryImageEntry::make('attachments')
+                            ->collection('attachments')
+                            ->hiddenLabel(),
+                    ])
+                    ->visible(fn (Reporting $record): bool => $record->getMedia('attachments')->isNotEmpty()),
+                Section::make('Form Support')
+                    ->schema([
+                        SpatieMediaLibraryImageEntry::make('form_support')
+                            ->collection('form_support')
+                            ->hiddenLabel(),
+                    ])
+                    ->visible(fn (Reporting $record): bool => $record->getMedia('form_support')->isNotEmpty()),
             ]);
     }
 
