@@ -14,7 +14,11 @@ class SupportIncentiveRates
     public const DEFAULTS = [
         'rate_weekend' => 150_000,
         'rate_public_holiday' => 200_000,
-        'rate_major_holiday' => 250_000,
+        'rate_collective_leave' => 150_000,
+        'rate_out_city_weekday' => 125_000,
+        'rate_out_city_weekend' => 175_000,
+        'rate_out_city_public_holiday' => 200_000,
+        'rate_out_city_major_holiday' => 250_000,
     ];
 
     public function forCategory(SupportIncentiveCategory $category): int
@@ -22,7 +26,12 @@ class SupportIncentiveRates
         $key = match ($category) {
             SupportIncentiveCategory::Weekend => 'rate_weekend',
             SupportIncentiveCategory::PublicHoliday => 'rate_public_holiday',
-            SupportIncentiveCategory::MajorHoliday => 'rate_major_holiday',
+            SupportIncentiveCategory::MajorHoliday => 'rate_public_holiday',
+            SupportIncentiveCategory::CollectiveLeave => 'rate_collective_leave',
+            SupportIncentiveCategory::OutCityWeekday => 'rate_out_city_weekday',
+            SupportIncentiveCategory::OutCityWeekend => 'rate_out_city_weekend',
+            SupportIncentiveCategory::OutCityPublicHoliday => 'rate_out_city_public_holiday',
+            SupportIncentiveCategory::OutCityMajorHoliday => 'rate_out_city_major_holiday',
         };
 
         return max(0, (int) DbConfig::get("support_incentive.{$key}", self::DEFAULTS[$key]));

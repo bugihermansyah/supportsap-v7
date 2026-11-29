@@ -6,6 +6,7 @@ use App\Enums\SupportIncentiveCategory;
 use App\Enums\SupportIncentiveStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class SupportIncentive extends Model
 {
@@ -43,6 +44,11 @@ class SupportIncentive extends Model
     public function reporting(): BelongsTo
     {
         return $this->belongsTo(Reporting::class);
+    }
+
+    public function reportings(): BelongsToMany
+    {
+        return $this->belongsToMany(Reporting::class, 'support_incentive_reportings', 'support_incentive_id', 'reporting_id');
     }
 
     public function verifier(): BelongsTo

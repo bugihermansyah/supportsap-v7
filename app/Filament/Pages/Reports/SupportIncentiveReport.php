@@ -4,23 +4,20 @@ namespace App\Filament\Pages\Reports;
 
 use App\Enums\SupportIncentiveCategory;
 use App\Enums\SupportIncentiveStatus;
+use App\Exports\SupportIncentiveExport;
 use App\Models\Reporting;
 use App\Models\SupportIncentive;
 use App\Models\Team;
 use App\Models\User;
-use App\Exports\SupportIncentiveExport;
 use App\Services\SupportIncentiveClaimService;
+use Carbon\CarbonImmutable;
 use BezhanSalleh\FilamentShield\Traits\HasPageShield;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
-use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
-use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -48,7 +45,8 @@ class SupportIncentiveReport extends Page implements HasTable
         return $table
             ->query(SupportIncentive::query()->with([
                 'supportUser.team',
-                'reporting.outstanding.location',
+                'reportings.outstanding.location',
+                'reportings.media',
                 'verifier',
             ]))
             ->defaultSort('work_date', 'desc')
@@ -65,10 +63,19 @@ class SupportIncentiveReport extends Page implements HasTable
                     ->label('Tim')
                     ->placeholder('HO')
                     ->sortable(),
-                TextColumn::make('reporting.outstanding.location.name')
+                TextColumn::make('reportings')
                     ->label('Lokasi')
+                    ->state(fn (SupportIncentive $record): string => $record->reportings
+                        ->map(fn (Reporting $reporting): ?string => $reporting->outstanding?->location?->name)
+                        ->filter()
+                        ->unique()
+                        ->implode(', '))
                     ->placeholder('Lokasi belum dipilih')
-                    ->searchable(),
+                    ->wrap(),
+                TextColumn::make('reportings_count')
+                    ->label('Laporan')
+                    ->counts('reportings')
+                    ->sortable(),
                 TextColumn::make('category')
                     ->label('Kategori')
                     ->badge(),
@@ -92,20 +99,18 @@ class SupportIncentiveReport extends Page implements HasTable
                     ->toggleable(),
             ])
             ->filters([
-                Filter::make('work_date')
-                    ->label('Tanggal')
-                    ->schema([
-                        DatePicker::make('from')->label('Dari'),
-                        DatePicker::make('until')->label('Sampai'),
-                    ])
-                    ->default([
-                        'from' => now()->startOfMonth()->toDateString(),
-                        'until' => now()->endOfMonth()->toDateString(),
-                    ])
+                SelectFilter::make('month')
+                    ->label('Bulan')
+                    ->options(fn (): array => $this->monthOptions())
+                    ->default(now()->format('Y-m'))
                     ->query(function (Builder $query, array $data): Builder {
-                        return $query
-                            ->when($data['from'] ?? null, fn (Builder $q, string $date): Builder => $q->whereDate('work_date', '>=', $date))
-                            ->when($data['until'] ?? null, fn (Builder $q, string $date): Builder => $q->whereDate('work_date', '<=', $date));
+                        $month = CarbonImmutable::createFromFormat('!Y-m', $data['value'] ?? now()->format('Y-m'));
+                        $from = $month->startOfMonth()->toDateString();
+                        $until = $month->endOfMonth()->toDateString();
+
+                        app(SupportIncentiveClaimService::class)->createMissingCandidates($from, $until);
+
+                        return $query->whereBetween('work_date', [$from, $until]);
                     }),
                 SelectFilter::make('support_user_id')
                     ->label('Support')
@@ -131,41 +136,6 @@ class SupportIncentiveReport extends Page implements HasTable
                     ->default(SupportIncentiveStatus::Pending->value),
             ])
             ->headerActions([
-                Action::make('pullCandidates')
-                    ->label('Cek Data Insentif')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('primary')
-                    ->modalHeading('Cek Data Insentif')
-                    ->modalDescription('Sistem memeriksa reporting Visit yang sudah dikirim, memiliki Form Support, dan jatuh pada akhir pekan atau hari libur terdaftar. Data yang ditemukan masuk dengan status Menunggu Verifikasi.')
-                    ->schema([
-                        DatePicker::make('from')
-                            ->label('Dari tanggal')
-                            ->default(now()->startOfMonth())
-                            ->required(),
-                        DatePicker::make('until')
-                            ->label('Sampai tanggal')
-                            ->default(now()->endOfMonth())
-                            ->afterOrEqual('from')
-                            ->required(),
-                    ])
-                    ->action(function (array $data): void {
-                        $created = app(SupportIncentiveClaimService::class)
-                            ->createMissingCandidates($data['from'], $data['until']);
-                        $this->tableFilters['work_date'] = [
-                            'from' => $data['from'],
-                            'until' => $data['until'],
-                        ];
-                        $this->tableFilters['status']['value'] = SupportIncentiveStatus::Pending->value;
-                        $this->resetPage();
-
-                        Notification::make()
-                            ->success()
-                            ->title('Cek data selesai')
-                            ->body($created > 0
-                                ? "{$created} data insentif baru masuk untuk ditinjau. Data yang sudah diajukan tidak dibuat ulang."
-                                : 'Tidak ada data insentif baru yang memenuhi syarat pada rentang tanggal tersebut.')
-                            ->send();
-                    }),
                 Action::make('exportApproved')
                     ->label('Ekspor XLSX')
                     ->icon('heroicon-o-document-arrow-down')
@@ -175,48 +145,32 @@ class SupportIncentiveReport extends Page implements HasTable
                     )),
             ])
             ->recordActions([
-                Action::make('chooseEvidence')
-                    ->label('Ubah Lokasi')
-                    ->icon('heroicon-o-map-pin')
-                    ->visible(fn (SupportIncentive $record): bool => $record->status === SupportIncentiveStatus::Pending)
-                    ->schema([
-                        Select::make('reporting_id')
-                            ->label('Lokasi dan laporan bukti')
-                            ->options(fn (SupportIncentive $record): array => $this->candidateReportOptions($record))
-                            ->searchable()
-                            ->required(),
-                    ])
-                    ->fillForm(fn (SupportIncentive $record): array => ['reporting_id' => $record->reporting_id])
-                    ->action(function (SupportIncentive $record, array $data): void {
-                        abort_unless($this->isCandidateReporting($record, (string) $data['reporting_id']), 422);
-
-                        $record->update(['reporting_id' => $data['reporting_id']]);
-                    }),
                 Action::make('openEvidence')
-                    ->label('Form')
+                    ->label(fn (SupportIncentive $record): string => 'Form Support ('.$record->reportings->sum(fn (Reporting $reporting): int => $reporting->getMedia('form_support')->count()).')')
                     ->icon('heroicon-o-document-text')
-                    ->modalHeading(fn (SupportIncentive $record): string => 'Form Support - '.($record->reporting?->outstanding?->location?->name ?? 'Lokasi'))
+                    ->modalHeading(fn (SupportIncentive $record): string => 'Form Support - '.$record->supportUser?->name.' - '.$record->work_date->format('d M Y'))
                     ->modalWidth('5xl')
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Tutup')
                     ->modalContent(fn (SupportIncentive $record) => view(
                         'filament.pages.reports.support-incentive-form-preview',
-                        ['mediaItems' => $record->reporting?->getMedia('form_support') ?? collect()],
+                        ['evidenceGroups' => $record->reportings->map(fn (Reporting $reporting): array => [
+                            'location' => $reporting->outstanding?->location?->name ?? 'Lokasi tidak diketahui',
+                            'title' => $reporting->outstanding?->title ?? 'Reporting',
+                            'mediaItems' => $reporting->getMedia('form_support'),
+                        ]), 'showPrint' => true],
                     ))
-                    ->visible(fn (SupportIncentive $record): bool => $record->reporting_id !== null),
+                    ->visible(fn (SupportIncentive $record): bool => $record->reportings->isNotEmpty()),
                 Action::make('approve')
                     ->label('Setujui')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
                     ->modalHeading('Setujui insentif?')
-                    ->modalDescription('Satu hari insentif akan disahkan untuk support ini.')
-                    ->visible(fn (SupportIncentive $record): bool => $record->status === SupportIncentiveStatus::Pending && $record->reporting_id !== null)
+                    ->modalDescription('Satu insentif harian akan disahkan setelah seluruh Form Support pada tanggal ini diperiksa.')
+                    ->visible(fn (SupportIncentive $record): bool => $record->status === SupportIncentiveStatus::Pending && $record->reportings->isNotEmpty())
                     ->action(function (SupportIncentive $record): void {
-                        abort_unless(
-                            $record->reporting_id && $this->isCandidateReporting($record, $record->reporting_id),
-                            422,
-                        );
+                        abort_unless($record->reportings()->exists(), 422);
 
                         $record->update([
                             'status' => SupportIncentiveStatus::Approved,
@@ -247,32 +201,15 @@ class SupportIncentiveReport extends Page implements HasTable
     }
 
     /** @return array<string, string> */
-    private function candidateReportOptions(SupportIncentive $record): array
+    private function monthOptions(): array
     {
-        return Reporting::query()
-            ->with('outstanding.location')
-            ->whereDate('date_visit', $record->work_date->toDateString())
-            ->where('work', 'visit')
-            ->whereNotNull('status')
-            ->whereHas('users', fn (Builder $query) => $query->where('users.id', $record->support_user_id))
-            ->whereHas('media', fn (Builder $query) => $query->where('collection_name', 'form_support'))
-            ->get()
-            ->mapWithKeys(fn (Reporting $reporting): array => [
-                $reporting->id => ($reporting->outstanding?->location?->name ?? 'Lokasi tidak diketahui').' — '.($reporting->outstanding?->title ?? 'Reporting'),
-            ])
-            ->all();
-    }
+        return collect(range(0, 35))
+            ->mapWithKeys(function (int $offset): array {
+                $month = now()->startOfMonth()->subMonths($offset);
 
-    private function isCandidateReporting(SupportIncentive $record, string $reportingId): bool
-    {
-        return Reporting::query()
-            ->whereKey($reportingId)
-            ->whereDate('date_visit', $record->work_date->toDateString())
-            ->where('work', 'visit')
-            ->whereNotNull('status')
-            ->whereHas('users', fn (Builder $query) => $query->where('users.id', $record->support_user_id))
-            ->whereHas('media', fn (Builder $query) => $query->where('collection_name', 'form_support'))
-            ->exists();
+                return [$month->format('Y-m') => $month->locale('id')->translatedFormat('F Y')];
+            })
+            ->all();
     }
 
 }

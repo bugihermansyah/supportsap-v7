@@ -8,84 +8,14 @@ use App\Enums\SupportIncentiveStatus;
 use App\Models\Reporting;
 use App\Models\SupportHoliday;
 use App\Models\SupportIncentive;
-use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class SupportIncentiveClaimService
 {
     public function __construct(private readonly SupportIncentiveRates $rates) {}
 
-    /** @return array<string, string> */
-    public function availableReportOptions(User $support): array
-    {
-        return $this->eligibleReportingQuery($support)
-            ->with('outstanding.location')
-            ->orderByDesc('date_visit')
-            ->get()
-            ->mapWithKeys(fn (Reporting $reporting): array => [
-                $reporting->id => CarbonImmutable::parse($reporting->date_visit)->format('d M Y')
-                    .' - '.($reporting->outstanding?->location?->name ?? 'Lokasi tidak diketahui')
-                    .' - '.($reporting->outstanding?->title ?? 'Outstanding'),
-            ])
-            ->all();
-    }
-
-    public function submit(User $support, string $reportingId): SupportIncentive
-    {
-        abort_unless($support->hasAnyRole(SupportIncentive::ELIGIBLE_SUPPORT_ROLES), 403);
-
-        return DB::transaction(function () use ($support, $reportingId): SupportIncentive {
-            $reporting = $this->eligibleReportingQuery($support)
-                ->whereKey($reportingId)
-                ->with('outstanding.location')
-                ->first();
-
-            if (! $reporting) {
-                throw ValidationException::withMessages([
-                    'reporting_id' => 'Reporting tidak tersedia, belum memiliki Form Support, atau sudah diajukan untuk tanggal tersebut.',
-                ]);
-            }
-
-            $date = CarbonImmutable::parse($reporting->date_visit);
-            $holiday = SupportHoliday::query()
-                ->whereDate('holiday_date', $date->toDateString())
-                ->first();
-            $category = $this->categoryFor($date, $holiday);
-
-            if (! $category) {
-                throw ValidationException::withMessages([
-                    'reporting_id' => 'Tanggal reporting bukan akhir pekan atau tanggal libur yang terdaftar.',
-                ]);
-            }
-
-            $incentive = SupportIncentive::query()->firstOrNew([
-                'support_user_id' => $support->id,
-                'work_date' => $date->toDateString(),
-            ]);
-
-            if ($incentive->exists) {
-                throw ValidationException::withMessages([
-                    'reporting_id' => 'Insentif untuk tanggal ini sudah pernah diajukan.',
-                ]);
-            }
-
-            $incentive->fill([
-                'reporting_id' => $reporting->id,
-                'category' => $category,
-                'holiday_name' => $holiday?->name,
-                'rate' => $this->rates->forCategory($category),
-                'status' => SupportIncentiveStatus::Pending,
-            ]);
-            $incentive->save();
-
-            return $incentive;
-        });
-    }
-
-    /** Scan eligible reports and create any missing candidates for Helpdesk review. */
+    /** Sync every qualifying report for each support/day into a single QC record. */
     public function createMissingCandidates(string $from, string $until): int
     {
         $holidays = SupportHoliday::query()
@@ -93,10 +23,10 @@ class SupportIncentiveClaimService
             ->get()
             ->keyBy(fn (SupportHoliday $holiday): string => $holiday->holiday_date->toDateString());
 
-        $created = 0;
+        $dailyCandidates = [];
 
         Reporting::query()
-            ->with(['users.roles'])
+            ->with(['users.roles', 'outstanding.location'])
             ->whereBetween('date_visit', [$from, $until])
             ->where('work', 'visit')
             ->whereNotNull('status')
@@ -107,74 +37,126 @@ class SupportIncentiveClaimService
                     ->whereRaw('DAYOFWEEK(reportings.date_visit) IN (1, 7)')
                     ->orWhereIn('reportings.date_visit', SupportHoliday::query()
                         ->whereBetween('holiday_date', [$from, $until])
-                        ->select('holiday_date'));
+                        ->select('holiday_date'))
+                    ->orWhereHas('outstanding.location', fn (Builder $locationQuery) => $locationQuery->where('area_status', 'out'));
             })
             ->orderBy('id')
-            ->chunkById(100, function ($reportings) use ($holidays, &$created): void {
+            ->chunkById(100, function ($reportings) use ($holidays, &$dailyCandidates): void {
                 foreach ($reportings as $reporting) {
                     $date = CarbonImmutable::parse($reporting->date_visit);
                     $holiday = $holidays->get($date->toDateString());
-                    $category = $this->categoryFor($date, $holiday);
-
-                    if (! $category) {
-                        continue;
-                    }
+                    $category = $this->categoryFor(
+                        $date,
+                        $holiday,
+                        $reporting->outstanding?->location?->area_status === 'out',
+                    );
 
                     foreach ($reporting->users as $support) {
-                        if (! $support->hasAnyRole(SupportIncentive::ELIGIBLE_SUPPORT_ROLES)) {
+                        if (! $category || ! $support->hasAnyRole(SupportIncentive::ELIGIBLE_SUPPORT_ROLES)) {
                             continue;
                         }
 
-                        $incentive = SupportIncentive::query()->firstOrNew([
-                            'support_user_id' => $support->id,
-                            'work_date' => $date->toDateString(),
-                        ]);
+                        $key = $support->id.'|'.$date->toDateString();
+                        $rate = $this->rates->forCategory($category);
 
-                        if ($incentive->exists) {
-                            if ($incentive->status === SupportIncentiveStatus::Pending && ! $incentive->reporting_id) {
-                                $incentive->update(['reporting_id' => $reporting->id]);
-                            }
-
-                            continue;
+                        if (! isset($dailyCandidates[$key]) || $rate > $dailyCandidates[$key]['rate']) {
+                            $dailyCandidates[$key] = [
+                                'support_user_id' => $support->id,
+                                'work_date' => $date->toDateString(),
+                                'reporting_id' => $reporting->id,
+                                'category' => $category,
+                                'holiday_name' => $holiday?->name,
+                                'rate' => $rate,
+                            ];
                         }
-
-                        $incentive->fill([
-                            'reporting_id' => $reporting->id,
-                            'category' => $category,
-                            'holiday_name' => $holiday?->name,
-                            'rate' => $this->rates->forCategory($category),
-                            'status' => SupportIncentiveStatus::Pending,
-                        ]);
-                        $incentive->save();
-                        $created++;
                     }
                 }
             });
 
+        $created = 0;
+        $dailyIncentives = [];
+
+        foreach ($dailyCandidates as $key => $candidate) {
+            $incentive = SupportIncentive::query()->firstOrCreate(
+                [
+                    'support_user_id' => $candidate['support_user_id'],
+                    'work_date' => $candidate['work_date'],
+                ],
+                [
+                    'reporting_id' => $candidate['reporting_id'],
+                    'category' => $candidate['category'],
+                    'holiday_name' => $candidate['holiday_name'],
+                    'rate' => $candidate['rate'],
+                    'status' => SupportIncentiveStatus::Pending,
+                ],
+            );
+
+            if ($incentive->wasRecentlyCreated) {
+                $created++;
+            } elseif ($incentive->status === SupportIncentiveStatus::Pending) {
+                $incentive->update([
+                    'category' => $candidate['category'],
+                    'holiday_name' => $candidate['holiday_name'],
+                    'rate' => $candidate['rate'],
+                ]);
+            }
+
+            $dailyIncentives[$key] = $incentive;
+        }
+
+        if ($dailyIncentives !== []) {
+            $evidenceByDay = [];
+
+            Reporting::query()
+                ->with(['users.roles'])
+                ->whereBetween('date_visit', [$from, $until])
+                ->where('work', 'visit')
+                ->whereNotNull('status')
+                ->whereHas('media', fn (Builder $query) => $query->where('collection_name', 'form_support'))
+                ->whereHas('users.roles', fn (Builder $query) => $query->whereIn('name', SupportIncentive::ELIGIBLE_SUPPORT_ROLES))
+                ->orderBy('id')
+                ->chunkById(100, function ($reportings) use ($dailyIncentives, &$evidenceByDay): void {
+                    foreach ($reportings as $reporting) {
+                        $date = CarbonImmutable::parse($reporting->date_visit)->toDateString();
+
+                        foreach ($reporting->users as $support) {
+                            $key = $support->id.'|'.$date;
+
+                            if (isset($dailyIncentives[$key]) && $support->hasAnyRole(SupportIncentive::ELIGIBLE_SUPPORT_ROLES)) {
+                                $evidenceByDay[$key][] = $reporting->id;
+                            }
+                        }
+                    }
+                });
+
+            foreach ($evidenceByDay as $key => $reportingIds) {
+                $dailyIncentives[$key]->reportings()->syncWithoutDetaching($reportingIds);
+            }
+        }
+
         return $created;
     }
 
-    private function eligibleReportingQuery(User $support): Builder
+    private function categoryFor(CarbonImmutable $date, ?SupportHoliday $holiday, bool $isOutCity): ?SupportIncentiveCategory
     {
-        return Reporting::query()
-            ->where('work', 'visit')
-            ->whereNotNull('status')
-            ->whereHas('users', fn (Builder $query) => $query
-                ->where('users.id', $support->id)
-                ->whereHas('roles', fn (Builder $roles) => $roles->whereIn('name', SupportIncentive::ELIGIBLE_SUPPORT_ROLES)))
-            ->whereHas('media', fn (Builder $query) => $query->where('collection_name', 'form_support'))
-            ->where(function (Builder $query): void {
-                $query
-                    ->whereRaw('DAYOFWEEK(reportings.date_visit) IN (1, 7)')
-                    ->orWhereIn('reportings.date_visit', SupportHoliday::query()->select('holiday_date'));
-            })
-            ->whereNotIn('date_visit', SupportIncentive::query()
-                ->select('work_date')
-                ->where('support_user_id', $support->id));
-    }
+        if ($holiday?->category === SupportHolidayType::CollectiveLeave) {
+            return SupportIncentiveCategory::CollectiveLeave;
+        }
 
-    private function categoryFor(CarbonImmutable $date, ?SupportHoliday $holiday): ?SupportIncentiveCategory
-    {
+        if ($isOutCity) {
+            if ($holiday?->category === SupportHolidayType::MajorHoliday) {
+                return SupportIncentiveCategory::OutCityMajorHoliday;
+            }
+
+            if ($holiday?->category === SupportHolidayType::PublicHoliday) {
+                return SupportIncentiveCategory::OutCityPublicHoliday;
+            }
+
+            return $date->isWeekend()
+                ? SupportIncentiveCategory::OutCityWeekend
+                : SupportIncentiveCategory::OutCityWeekday;
+        }
+
         if ($holiday?->category === SupportHolidayType::MajorHoliday) {
             return SupportIncentiveCategory::MajorHoliday;
         }

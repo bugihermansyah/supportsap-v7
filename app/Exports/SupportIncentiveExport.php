@@ -4,6 +4,7 @@ namespace App\Exports;
 
 use App\Enums\SupportIncentiveStatus;
 use App\Models\SupportIncentive;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
@@ -25,16 +26,16 @@ class SupportIncentiveExport implements FromCollection, ShouldAutoSize, WithColu
 
     public function collection(): Collection
     {
-        $dateRange = $this->filters['work_date'] ?? [];
+        $monthValue = $this->filters['month']['value'] ?? now()->format('Y-m');
+        $month = CarbonImmutable::createFromFormat('!Y-m', $monthValue);
 
         return SupportIncentive::query()
             ->where('status', SupportIncentiveStatus::Approved->value)
-            ->when($dateRange['from'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('work_date', '>=', $date))
-            ->when($dateRange['until'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('work_date', '<=', $date))
+            ->whereBetween('work_date', [$month->startOfMonth()->toDateString(), $month->endOfMonth()->toDateString()])
             ->when($this->filters['support_user_id']['value'] ?? null, fn (Builder $query, string $userId): Builder => $query->where('support_user_id', $userId))
             ->when($this->filters['team_id']['value'] ?? null, fn (Builder $query, string $teamId): Builder => $query->whereHas('supportUser', fn (Builder $userQuery) => $userQuery->where('team_id', $teamId)))
             ->when($this->filters['category']['value'] ?? null, fn (Builder $query, string $category): Builder => $query->where('category', $category))
-            ->with(['supportUser.team', 'reporting.outstanding.location'])
+            ->with(['supportUser.team', 'reportings.outstanding.location'])
             ->orderBy('work_date')
             ->orderBy('support_user_id')
             ->get();
@@ -51,7 +52,11 @@ class SupportIncentiveExport implements FromCollection, ShouldAutoSize, WithColu
             Date::dateTimeToExcel($row->work_date),
             $row->supportUser?->name,
             $row->supportUser?->team?->name ?? 'HO',
-            $row->reporting?->outstanding?->location?->name,
+            $row->reportings
+                ->map(fn ($reporting) => $reporting->outstanding?->location?->name)
+                ->filter()
+                ->unique()
+                ->implode(', '),
             $row->category?->getLabel(),
             $row->holiday_name,
             $row->rate,

@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\SupportHolidays;
 
 use App\Enums\SupportHolidayType;
-use App\Enums\SupportIncentiveCategory;
 use App\Filament\Resources\SupportHolidays\Pages\ManageSupportHolidays;
 use App\Models\SupportHoliday;
 use App\Services\SupportIncentiveRates;
@@ -93,12 +92,12 @@ class SupportHolidayResource extends Resource
                     ->icon('heroicon-o-currency-dollar')
                     ->visible(fn (): bool => (bool) auth()->user()?->can('update_support_holiday'))
                     ->schema([
-                        Section::make('Tarif insentif')
-                            ->description('Tarif berlaku satu kali untuk setiap support per tanggal kerja.')
+                        Section::make('Tarif Dalam Kota')
+                            ->description('Berlaku untuk lokasi dengan area Dalam Kota. Satu insentif dihitung per support per tanggal.')
                             ->columns(3)
                             ->schema([
                                 TextInput::make('rate_weekend')
-                                    ->label(SupportIncentiveCategory::Weekend->getLabel())
+                                    ->label('Sabtu/Minggu')
                                     ->numeric()
                                     ->prefix('Rp')
                                     ->minValue(0)
@@ -106,15 +105,51 @@ class SupportHolidayResource extends Resource
                                     ->rules(['integer', 'min:0'])
                                     ->required(),
                                 TextInput::make('rate_public_holiday')
-                                    ->label(SupportIncentiveCategory::PublicHoliday->getLabel())
+                                    ->label('Tanggal merah (Senin–Minggu)')
                                     ->numeric()
                                     ->prefix('Rp')
                                     ->minValue(0)
                                     ->step(1000)
                                     ->rules(['integer', 'min:0'])
                                     ->required(),
-                                TextInput::make('rate_major_holiday')
-                                    ->label(SupportIncentiveCategory::MajorHoliday->getLabel())
+                                TextInput::make('rate_collective_leave')
+                                    ->label('Cuti bersama')
+                                    ->numeric()
+                                    ->prefix('Rp')
+                                    ->minValue(0)
+                                    ->step(1000)
+                                    ->rules(['integer', 'min:0'])
+                                    ->required(),
+                            ]),
+                        Section::make('Tarif Luar Kota')
+                            ->columns(4)
+                            ->schema([
+                                TextInput::make('rate_out_city_weekday')
+                                    ->label('Senin–Jumat')
+                                    ->numeric()
+                                    ->prefix('Rp')
+                                    ->minValue(0)
+                                    ->step(1000)
+                                    ->rules(['integer', 'min:0'])
+                                    ->required(),
+                                TextInput::make('rate_out_city_weekend')
+                                    ->label('Sabtu/Minggu')
+                                    ->numeric()
+                                    ->prefix('Rp')
+                                    ->minValue(0)
+                                    ->step(1000)
+                                    ->rules(['integer', 'min:0'])
+                                    ->required(),
+                                TextInput::make('rate_out_city_public_holiday')
+                                    ->label('Tanggal merah biasa')
+                                    ->numeric()
+                                    ->prefix('Rp')
+                                    ->minValue(0)
+                                    ->step(1000)
+                                    ->rules(['integer', 'min:0'])
+                                    ->required(),
+                                TextInput::make('rate_out_city_major_holiday')
+                                    ->label('Tanggal merah hari besar')
                                     ->numeric()
                                     ->prefix('Rp')
                                     ->minValue(0)
