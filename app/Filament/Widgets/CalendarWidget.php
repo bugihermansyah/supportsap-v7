@@ -3,10 +3,13 @@
 namespace App\Filament\Widgets;
 
 use App\Models\Reporting;
+use App\Models\SupportHoliday;
+use Carbon\CarbonImmutable;
 use Guava\Calendar\Filament\CalendarWidget as FilamentCalendarWidget;
+use Guava\Calendar\ValueObjects\CalendarEvent;
+use Guava\Calendar\ValueObjects\FetchInfo;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Guava\Calendar\ValueObjects\FetchInfo;
 use Guava\Calendar\Enums\CalendarViewType;
 
 class CalendarWidget extends FilamentCalendarWidget
@@ -17,6 +20,15 @@ class CalendarWidget extends FilamentCalendarWidget
 
     protected function getEvents(FetchInfo $info): Collection | array | Builder
     {
+        $holidayDates = SupportHoliday::query()
+            ->whereBetween('holiday_date', [
+                $info->start->format('Y-m-d'),
+                $info->end->format('Y-m-d'),
+            ])
+            ->pluck('holiday_date')
+            ->map(fn ($date): string => CarbonImmutable::parse($date)->toDateString())
+            ->all();
+
         $query = Reporting::query()
             ->select(['id', 'status', 'date_visit', 'outstanding_id'])
             ->with(['users.team', 'outstanding.location'])
@@ -34,7 +46,7 @@ class CalendarWidget extends FilamentCalendarWidget
             });
         }
 
-        return $query->get()
+        $events = $query->get()
             ->flatMap(function ($reporting) use ($currentUser) {
                 $statusValue = $reporting->getRawOriginal('status') ?? $reporting->status?->value ?? 'X';
                 $statusMap = [
@@ -65,5 +77,34 @@ class CalendarWidget extends FilamentCalendarWidget
                         ->backgroundColor($backgroundColor);
                 });
             });
+
+        $incentiveDates = array_fill_keys($holidayDates, true);
+        $date = $info->start->startOfDay();
+        $rangeEnd = $info->end->startOfDay();
+
+        while ($date->lt($rangeEnd)) {
+            if ($date->isWeekend()) {
+                $incentiveDates[$date->toDateString()] = true;
+            }
+
+            $date = $date->addDay();
+        }
+
+        foreach (array_keys($incentiveDates) as $date) {
+            $dateEnd = CarbonImmutable::parse($date)->addDay()->toDateString();
+
+            $events->push(
+                CalendarEvent::make()
+                    ->key('incentive-background-'.$date)
+                    ->title('Tanggal insentif')
+                    ->start($date)
+                    ->end($dateEnd)
+                    ->allDay()
+                    ->displayBackground()
+                    ->backgroundColor('rgba(168, 135, 42, 0.18)')
+            );
+        }
+
+        return $events;
     }
 }
