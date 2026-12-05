@@ -138,7 +138,8 @@ class BorrowRequestsTable
                 Filter::make('date_from')
                     ->schema([
                         DatePicker::make('created_from')
-                            ->label('Created From'),
+                            ->label('Created From')
+                            ->native(true),
                     ])
                     ->query(function ($query, $data) {
                         if (isset($data['created_from'])) {
@@ -148,7 +149,8 @@ class BorrowRequestsTable
                 Filter::make('date_to')
                     ->schema([
                         DatePicker::make('created_to')
-                            ->label('Created To'),
+                            ->label('Created To')
+                            ->native(true),
                     ])
                     ->query(function ($query, $data) {
                         if (isset($data['created_to'])) {

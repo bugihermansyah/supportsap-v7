@@ -87,6 +87,7 @@ class ReportClaimUnit extends Page implements HasTable
                     ->schema([
                         DatePicker::make('approved_from')
                             ->label('From Date Request')
+                            ->native(true)
                             ->default(now()->startOfMonth()->toDateString()),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
@@ -102,6 +103,7 @@ class ReportClaimUnit extends Page implements HasTable
                     ->schema([
                         DatePicker::make('approved_until')
                             ->label('Until Date Request')
+                            ->native(true)
                             ->default(now()->endOfMonth()->toDateString()),
                     ])
                     ->query(function (Builder $query, array $data): Builder {

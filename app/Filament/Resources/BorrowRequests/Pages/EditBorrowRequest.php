@@ -460,6 +460,7 @@ class EditBorrowRequest extends EditRecord
                         ->required(),
                     DatePicker::make('date')
                         ->label('Date')
+                        ->native(true)
                         ->required(),
                     Textarea::make('note')
                         ->label('Note / Keterangan')

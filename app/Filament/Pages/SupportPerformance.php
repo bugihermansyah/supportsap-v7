@@ -40,9 +40,11 @@ class SupportPerformance extends BaseDashboard
                     ->components([
                         DatePicker::make('startDate')
                             ->label('Start Date')
+                            ->native(true)
                             ->default(now()->startOfMonth()),
                         DatePicker::make('endDate')
                             ->label('End Date')
+                            ->native(true)
                             ->default(now()->endOfMonth()),
                         Select::make('team_id')
                             ->label('Team')

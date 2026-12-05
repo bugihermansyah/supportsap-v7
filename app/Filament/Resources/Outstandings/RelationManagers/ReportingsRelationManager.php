@@ -41,6 +41,7 @@ class ReportingsRelationManager extends RelationManager
                     ->required()
                     ->default('visit'),
                 DatePicker::make('date_visit')
+                    ->native(true)
                     ->required(),
                 // Teknisi disimpan di pivot reporting_users (bisa lebih dari satu orang),
                 // bukan di kolom reportings.user_id yang sudah dipensiunkan.
@@ -51,7 +52,7 @@ class ReportingsRelationManager extends RelationManager
                     ->preload()
                     ->searchable(),
                 Toggle::make('status'),
-                DatePicker::make('revisit'),
+                DatePicker::make('revisit')->native(true),
                 Textarea::make('note')
                     ->columnSpanFull(),
                 Textarea::make('signature')

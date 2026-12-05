@@ -44,7 +44,7 @@ class ManageLocationContracts extends ManageRelatedRecords
                 ->required(),
             DatePicker::make('bap')
                 ->label('BAP')
-                ->native(false),
+                ->native(true),
             RichEditor::make('description')
                 ->label('Keterangan')
                 ->toolbarButtons(['bold', 'bulletList', 'italic', 'orderedList', 'underline'])

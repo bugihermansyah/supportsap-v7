@@ -397,14 +397,14 @@ class OutstandingForm
                                 ->label('Info')
                                 ->default(now())
                                 ->maxDate(now())
-                                ->native(false)
+                                ->native(true)
                                 ->required(),
                             DatePicker::make('date_visit')
                                 ->label('Visit/Remote')
-                                ->native(false),
+                                ->native(true),
                             DatePicker::make('date_finish')
                                 ->label('Finish')
-                                ->native(false)
+                                ->native(true)
                                 ->maxDate(now()),
                         ])
                         ->columns(3),

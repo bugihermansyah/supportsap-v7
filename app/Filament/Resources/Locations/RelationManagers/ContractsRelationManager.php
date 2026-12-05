@@ -40,7 +40,7 @@ class ContractsRelationManager extends RelationManager
                     ->required(),
                 DatePicker::make('bap')
                     ->label('BAP')
-                    ->native(false),
+                    ->native(true),
                 RichEditor::make('description')
                     ->label('Keterangan')
                     ->toolbarButtons([

@@ -37,7 +37,7 @@ class UnitForm
                         ->preload(),
                     DatePicker::make('discontinued_at')
                         ->displayFormat('d M Y')
-                        ->native(false)
+                        ->native(true)
                         ->label('Discontinue Date'),
                 ]),
             ]);

@@ -37,7 +37,7 @@ class SupportReportingForm
                                 ->label('Action Date')
                                 ->hiddenLabel()
                                 ->default(Carbon::now())
-                                ->native(false)
+                                ->native(true)
                                 ->prefix('Action')
                                 ->columnSpanFull()
                                 ->hidden(fn (?Model $record) => $record?->outstanding?->location?->is_ho ?? false)
@@ -110,6 +110,7 @@ class SupportReportingForm
                                 ->label('Revisit')
                                 ->hiddenLabel()
                                 ->placeholder('Date next target')
+                                ->native(true)
                                 ->requiredIf('status', ['0', '2', '3', '4'])
                                 ->hidden(function (Get $get, ?Model $record) {
                                     if ($record?->outstanding?->location?->is_ho) {

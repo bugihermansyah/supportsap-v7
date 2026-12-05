@@ -239,8 +239,8 @@ class ReportAllReporting extends Page implements HasTable
                     }),
                 Filter::make('report_date')
                     ->form([
-                        DatePicker::make('reported_from')->label('Report From'),
-                        DatePicker::make('reported_until')->label('Report Until'),
+                        DatePicker::make('reported_from')->label('Report From')->native(true),
+                        DatePicker::make('reported_until')->label('Report Until')->native(true),
                     ])
                     ->indicateUsing(function (array $data): array {
                         $indicators = [];
@@ -329,8 +329,8 @@ class ReportAllReporting extends Page implements HasTable
                     ]),
                 Filter::make('date_visit')
                     ->form([
-                        DatePicker::make('visited_from')->label('Visit From'),
-                        DatePicker::make('visited_until')->label('Visit Until'),
+                        DatePicker::make('visited_from')->label('Visit From')->native(true),
+                        DatePicker::make('visited_until')->label('Visit Until')->native(true),
                     ])
                     ->indicateUsing(function (array $data): array {
                         $indicators = [];

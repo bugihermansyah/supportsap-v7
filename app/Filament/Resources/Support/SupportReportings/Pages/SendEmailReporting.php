@@ -243,7 +243,7 @@ class SendEmailReporting extends Page implements HasForms, HasTable
                             ->disabled(fn (): bool => ! $this->canEditTicketDetails()),
                         DatePicker::make('date_visit')
                             ->label('Tanggal Aksi')
-                            ->native(false)
+                            ->native(true)
                             ->date()
                             ->required()
                             ->disabled(fn (): bool => ! $this->canEditTicketDetails()),

@@ -440,6 +440,7 @@ class BorrowRequestForm
                                             }),
                                         DatePicker::make('seal')
                                             ->displayFormat('d/m/Y')
+                                            ->native(true)
                                             ->required()
                                             ->live(onBlur: true)
                                             ->afterStateUpdated(function ($state, Set $set, Get $get) {
